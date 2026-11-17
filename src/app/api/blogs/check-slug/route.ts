@@ -1,21 +1,11 @@
-import { NextRequest, NextResponse } from "next/server";
-import { checkSlugUnique } from "@/lib/dashboard/blogs/BlogsController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok } from "@/lib/api";
+import { isPostSlugFree } from "@/lib/data/posts";
 
-export async function GET(request: NextRequest) {
-  const { searchParams } = new URL(request.url);
-  const slug = searchParams.get("slug");
-  const excludeId = searchParams.get("excludeId");
-
-  if (!slug) {
-    return NextResponse.json({ error: "Slug is required" }, { status: 400 });
-  }
-
-  try {
-    const isUnique = await checkSlugUnique(slug, excludeId || undefined);
-    return NextResponse.json({ isUnique });
-  } catch (error: any) {
-    console.error("Error in /api/blogs/check-slug:", error);
-    // Return 200 with isUnique: true on fallback to prevent UI blocking
-    return NextResponse.json({ isUnique: true, warning: error.message });
-  }
+export async function GET(req: Request) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  const sp = new URL(req.url).searchParams;
+  const slug = sp.get("slug");
+  if (!slug) return fail("Slug is required.");
+  return ok({ isUnique: await isPostSlugFree(slug, sp.get("excludeId") || undefined) });
 }

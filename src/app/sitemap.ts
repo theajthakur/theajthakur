@@ -1,91 +1,42 @@
-import { MetadataRoute } from "next";
-import { getAllBlogs } from "@/lib/dashboard/blogs/BlogsController";
-import { getAllProjects } from "@/lib/dashboard/projects/ProjectsController";
+import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site";
+import { getAllPosts } from "@/lib/data/posts";
+import { getAllProjects } from "@/lib/data/projects";
+import { resolveImage } from "@/lib/utils";
 
-// Always regenerate fresh — never serve a stale cached sitemap
-export const dynamic = "force-dynamic";
-export const revalidate = 0;
+export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://dev.vijstack.com";
+  const [posts, projects] = await Promise.all([getAllPosts(), getAllProjects()]);
+  const latest = [...posts.map((p) => p.updated_at || p.created_at), ...projects.map((p) => p.updated_at || p.created_at)]
+    .filter(Boolean).sort().pop();
+  const now = latest ? new Date(latest) : new Date();
+  const abs = (p: string) => (p.startsWith("http") ? p : `${SITE_URL}${p}`);
 
-  // Static core routes
-  const staticRoutes: MetadataRoute.Sitemap = [
-    {
-      url: baseUrl,
-      lastModified: new Date(),
-      changeFrequency: "daily",
-      priority: 1.0,
-    },
-    {
-      url: `${baseUrl}/blogs`,
-      lastModified: new Date(),
-      changeFrequency: "daily",
-      priority: 0.9,
-    },
-    {
-      url: `${baseUrl}/p/about`,
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.8,
-    },
-    {
-      url: `${baseUrl}/p/projects`,
-      lastModified: new Date(),
-      changeFrequency: "weekly",
-      priority: 0.8,
-    },
-    {
-      url: `${baseUrl}/p/contact`,
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.7,
-    },
-    {
-      url: `${baseUrl}/resume`,
-      lastModified: new Date(),
-      changeFrequency: "monthly",
-      priority: 0.6,
-    },
+  const fixed: MetadataRoute.Sitemap = [
+    { url: SITE_URL, lastModified: now, changeFrequency: "weekly", priority: 1, images: [abs("/brand/vijay-portrait.webp")] },
+    { url: `${SITE_URL}/p/projects`, lastModified: now, changeFrequency: "weekly", priority: 0.9 },
+    { url: `${SITE_URL}/p/hire`, changeFrequency: "monthly", priority: 0.9 },
+    { url: `${SITE_URL}/blogs`, lastModified: now, changeFrequency: "weekly", priority: 0.8 },
+    { url: `${SITE_URL}/p/about`, changeFrequency: "monthly", priority: 0.8, images: [abs("/brand/vijay-photo.webp")] },
+    { url: `${SITE_URL}/p/contact`, changeFrequency: "yearly", priority: 0.7 },
+    { url: `${SITE_URL}/p/skills`, changeFrequency: "monthly", priority: 0.6 },
+    { url: `${SITE_URL}/resume`, changeFrequency: "monthly", priority: 0.6 },
   ];
-
-  // Dynamic blog post routes fetched live from Supabase
-  let blogRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const posts = await getAllBlogs();
-    blogRoutes = posts.map((post) => ({
-      url: `${baseUrl}/blogs/${post.slug}`,
-      lastModified: post.updated_at
-        ? new Date(post.updated_at)
-        : post.created_at
-        ? new Date(post.created_at)
-        : new Date(),
-      changeFrequency: "weekly" as const,
-      priority: 0.8,
-    }));
-  } catch (err) {
-    console.error("Error generating blog sitemap entries:", err);
-  }
-
-  // Dynamic project routes fetched live from Supabase
-  let projectRoutes: MetadataRoute.Sitemap = [];
-  try {
-    const projects = await getAllProjects();
-    projectRoutes = projects
-      .filter((p) => p.slug) // only projects with a slug
-      .map((project) => ({
-        url: `${baseUrl}/p/projects/${project.slug}`,
-        lastModified: project.updated_at
-          ? new Date(project.updated_at)
-          : project.created_at
-          ? new Date(project.created_at)
-          : new Date(),
-        changeFrequency: "monthly" as const,
-        priority: 0.7,
-      }));
-  } catch (err) {
-    console.error("Error generating project sitemap entries:", err);
-  }
-
-  return [...staticRoutes, ...blogRoutes, ...projectRoutes];
+  return [
+    ...fixed,
+    ...projects.map((p) => ({
+      url: `${SITE_URL}/p/projects/${p.slug}`,
+      lastModified: new Date(p.updated_at || p.created_at || now),
+      changeFrequency: "monthly" as const,
+      priority: p.featured ? 0.8 : 0.7,
+      images: (p.thumbnail || []).map(resolveImage).filter(Boolean).map((s) => abs(s!)),
+    })),
+    ...posts.map((p) => ({
+      url: `${SITE_URL}/blogs/${p.slug}`,
+      lastModified: new Date(p.updated_at || p.created_at || now),
+      changeFrequency: "monthly" as const,
+      priority: 0.7,
+    })),
+  ];
 }

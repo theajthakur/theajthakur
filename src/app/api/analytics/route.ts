@@ -1,100 +1,43 @@
-import { NextResponse } from "next/server";
-import { createAdminClient } from "@/lib/server";
+import { requireAdmin } from "@/lib/auth";
+import { ok } from "@/lib/api";
+import { getAllPosts } from "@/lib/data/posts";
+import { getAllProjects } from "@/lib/data/projects";
+import { getAllTimelines } from "@/lib/data/timelines";
+import { getAllMessages } from "@/lib/data/messages";
+
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  try {
-    const supabase = createAdminClient();
+  const denied = await requireAdmin(); if (denied) return denied;
+  const [posts, projects, timelines, messages] = await Promise.all([getAllPosts(), getAllProjects(), getAllTimelines(), getAllMessages()]);
 
-    // Fetch posts, projects, and messages in parallel
-    const [
-      { data: posts, error: postsErr },
-      { data: projects, error: projectsErr },
-      { data: messages, error: messagesErr },
-    ] = await Promise.all([
-      supabase.from("posts").select("id, title, slug, created_at").order("created_at", { ascending: false }),
-      supabase.from("projects").select("id, name, slug, featured, created_at").order("created_at", { ascending: false }),
-      supabase.from("messages").select("id, name, email, message, created_at").order("created_at", { ascending: false }),
-    ]);
+  const months = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+  const year = new Date().getFullYear();
+  const chart = months.map((name) => ({ name, posts: 0, projects: 0, messages: 0 }));
+  const bump = (d: string | undefined, k: "posts" | "projects" | "messages") => {
+    if (!d) return; const dt = new Date(d); if (dt.getFullYear() === year) chart[dt.getMonth()][k] += 1;
+  };
+  posts.forEach((p) => bump(p.created_at, "posts"));
+  projects.forEach((p) => bump(p.created_at, "projects"));
+  messages.forEach((m) => bump(m.created_at, "messages"));
 
-    if (postsErr) console.error("Analytics fetch posts error:", postsErr);
-    if (projectsErr) console.error("Analytics fetch projects error:", projectsErr);
-    if (messagesErr) console.error("Analytics fetch messages error:", messagesErr);
+  const thirty = Date.now() - 30 * 864e5;
+  const recentActivity = [
+    ...posts.slice(0, 4).map((p) => ({ id: `post-${p.id}`, type: "Post", title: p.title, href: `/blogs/${p.slug}`, created_at: p.created_at })),
+    ...projects.slice(0, 4).map((p) => ({ id: `project-${p.id}`, type: "Project", title: p.name, href: `/p/projects/${p.slug}`, created_at: p.created_at })),
+    ...messages.slice(0, 4).map((m) => ({ id: `msg-${m.id}`, type: "Message", title: `${m.name} wrote in`, href: "/dashboard/messages", created_at: m.created_at })),
+  ].sort((a, b) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()).slice(0, 8);
 
-    const safePosts = posts || [];
-    const safeProjects = projects || [];
-    const safeMessages = messages || [];
-
-    // Calculate stat metrics
-    const blogsCount = safePosts.length;
-    const projectsCount = safeProjects.length;
-    const featuredProjectsCount = safeProjects.filter((p) => p.featured).length;
-    const messagesCount = safeMessages.length;
-    const timelinesCount = 5; // Default timeline milestones count
-
-    // Aggregate monthly activity for current year
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const currentYear = new Date().getFullYear();
-    const monthlyCounts = Array(12).fill(0);
-
-    const processItem = (createdAtStr: string) => {
-      if (!createdAtStr) return;
-      const date = new Date(createdAtStr);
-      if (date.getFullYear() === currentYear) {
-        monthlyCounts[date.getMonth()] += 1;
-      }
-    };
-
-    safePosts.forEach((p) => processItem(p.created_at));
-    safeProjects.forEach((p) => processItem(p.created_at));
-    safeMessages.forEach((m) => processItem(m.created_at));
-
-    const chartData = months.map((monthName, idx) => ({
-      name: monthName,
-      total: monthlyCounts[idx],
-    }));
-
-    // Generate recent activity feed combining latest posts, projects, and messages
-    const recentPosts = safePosts.slice(0, 3).map((p) => ({
-      id: `post-${p.id}`,
-      type: "Blog",
-      title: p.title,
-      subtitle: `/blogs/${p.slug}`,
-      created_at: p.created_at,
-    }));
-
-    const recentProjects = safeProjects.slice(0, 3).map((p) => ({
-      id: `project-${p.id}`,
-      type: "Project",
-      title: p.name,
-      subtitle: `/p/${p.slug}`,
-      created_at: p.created_at,
-    }));
-
-    const recentMessagesList = safeMessages.slice(0, 3).map((m) => ({
-      id: `msg-${m.id}`,
-      type: "Message",
-      title: `Message from ${m.name}`,
-      subtitle: m.email,
-      created_at: m.created_at,
-    }));
-
-    const recentActivity = [...recentPosts, ...recentProjects, ...recentMessagesList]
-      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
-      .slice(0, 6);
-
-    return NextResponse.json({
-      stats: {
-        blogsCount,
-        projectsCount,
-        featuredProjectsCount,
-        messagesCount,
-        timelinesCount,
-      },
-      chartData,
-      recentActivity,
-    });
-  } catch (error: any) {
-    console.error("Exception in GET /api/analytics:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  return ok({
+    stats: {
+      posts: posts.length,
+      projects: projects.length,
+      featured: projects.filter((p) => p.featured).length,
+      messages: messages.length,
+      messages30d: messages.filter((m) => new Date(m.created_at).getTime() > thirty).length,
+      timelines: timelines.length, // the old site hard-coded 5 here
+    },
+    chart,
+    recentActivity,
+  });
 }

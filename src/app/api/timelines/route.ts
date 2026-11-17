@@ -1,26 +1,12 @@
-import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
-import { getAllTimelines, createTimeline } from "@/lib/dashboard/timelines/TimelinesController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok, refreshSite } from "@/lib/api";
+import { createTimeline, getAllTimelines } from "@/lib/data/timelines";
 
 export async function GET() {
-  try {
-    const timelines = await getAllTimelines();
-    return NextResponse.json(timelines);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  return ok(await getAllTimelines());
 }
-
-export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const newEntry = await createTimeline(body);
-    revalidatePath("/");
-    return NextResponse.json(newEntry, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error.message || "Failed to create timeline entry" },
-      { status: 400 }
-    );
-  }
+export async function POST(req: Request) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { const item = await createTimeline(await req.json()); refreshSite(); return ok(item, 201); }
+  catch (e) { return fail(e); }
 }

@@ -1,25 +1,12 @@
-import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
-import { getAllProjects, createProject } from "@/lib/dashboard/projects/ProjectsController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok, refreshSite } from "@/lib/api";
+import { createProject, getAllProjects } from "@/lib/data/projects";
 
 export async function GET() {
-  try {
-    const projects = await getAllProjects();
-    return NextResponse.json(projects);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  return ok(await getAllProjects());
 }
-
-export async function POST(request: Request) {
-  try {
-    const body = await request.json();
-    const newProject = await createProject(body);
-    // Bust projects listing + sitemap so new project appears immediately
-    revalidatePath("/p/projects");
-    revalidatePath("/sitemap.xml");
-    return NextResponse.json(newProject, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to create project" }, { status: 400 });
-  }
+export async function POST(req: Request) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { const item = await createProject(await req.json()); refreshSite(); return ok(item, 201); }
+  catch (e) { return fail(e); }
 }

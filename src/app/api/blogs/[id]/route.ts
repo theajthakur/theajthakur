@@ -1,54 +1,20 @@
-import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
-import { getBlogByIdOrSlug, updateBlog, deleteBlog } from "@/lib/dashboard/blogs/BlogsController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok, refreshSite } from "@/lib/api";
+import { deletePost, getPost, updatePost } from "@/lib/data/posts";
 
-export async function GET(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
-  try {
-    const blog = await getBlogByIdOrSlug(id);
-    if (!blog) {
-      return NextResponse.json({ error: "Post not found" }, { status: 404 });
-    }
-    return NextResponse.json(blog);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function GET(_: Request, { params }: Ctx) {
+  const item = await getPost((await params).id);
+  return item ? ok(item) : fail("Post not found.", 404);
 }
-
-export async function PUT(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
-  try {
-    const data = await request.json();
-    const updatedBlog = await updateBlog(id, data);
-    // Bust listing + individual post cache + sitemap
-    revalidatePath("/blogs");
-    if (updatedBlog?.slug) revalidatePath(`/blogs/${updatedBlog.slug}`);
-    revalidatePath("/sitemap.xml");
-    return NextResponse.json(updatedBlog);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+export async function PUT(req: Request, { params }: Ctx) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { const item = await updatePost((await params).id, await req.json()); refreshSite(); return ok(item); }
+  catch (e) { return fail(e); }
 }
-
-export async function DELETE(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const { id } = await params;
-  try {
-    await deleteBlog(id);
-    // Bust listing cache + sitemap after deletion
-    revalidatePath("/blogs");
-    revalidatePath("/sitemap.xml");
-    return NextResponse.json({ message: "Blog deleted successfully" });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+export async function DELETE(_: Request, { params }: Ctx) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { await deletePost((await params).id); refreshSite(); return ok({ success: true }); }
+  catch (e) { return fail(e); }
 }
-

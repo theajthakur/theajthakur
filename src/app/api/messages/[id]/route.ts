@@ -1,15 +1,9 @@
-import { NextResponse } from "next/server";
-import { deleteMessage } from "@/lib/dashboard/messages/MessagesController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok } from "@/lib/api";
+import { deleteMessage } from "@/lib/data/messages";
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    await deleteMessage(id);
-    return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message || "Failed to delete message" }, { status: 400 });
-  }
+export async function DELETE(_: Request, { params }: { params: Promise<{ id: string }> }) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { await deleteMessage((await params).id); return ok({ success: true }); }
+  catch (e) { return fail(e); }
 }

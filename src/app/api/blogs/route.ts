@@ -1,39 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
-import { getAllBlogs, createBlog } from "@/lib/dashboard/blogs/BlogsController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok, refreshSite } from "@/lib/api";
+import { createPost, getAllPosts } from "@/lib/data/posts";
 
-export async function GET(request: NextRequest) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const full = searchParams.get("full");
-    const blogs = await getAllBlogs();
-
-    if (full === "true") {
-      return NextResponse.json(blogs);
-    }
-
-    return NextResponse.json(
-      blogs.map((b) => ({
-        ...b,
-        content: b.content ? b.content.substring(0, 200) : "",
-      }))
-    );
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+export async function GET(req: Request) {
+  const posts = await getAllPosts();
+  const full = new URL(req.url).searchParams.get("full") === "true";
+  return ok(full ? posts : posts.map((p) => ({ ...p, content: (p.content || "").slice(0, 200) })));
 }
-
-export async function POST(request: NextRequest) {
-
-
-  try {
-    const data = await request.json();
-    const newBlog = await createBlog(data);
-    // Bust the /blogs page cache and sitemap so new post appears immediately
-    revalidatePath("/blogs");
-    revalidatePath("/sitemap.xml");
-    return NextResponse.json(newBlog, { status: 201 });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+export async function POST(req: Request) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { const item = await createPost(await req.json()); refreshSite(); return ok(item, 201); }
+  catch (e) { return fail(e); }
 }

@@ -1,11 +1,9 @@
-import { NextResponse } from "next/server";
-import { getAllMessages } from "@/lib/dashboard/messages/MessagesController";
+import { requireAdmin } from "@/lib/auth";
+import { ok } from "@/lib/api";
+import { getAllMessages } from "@/lib/data/messages";
 
+// Was public on the old site. Contact submissions are private.
 export async function GET() {
-  try {
-    const messages = await getAllMessages();
-    return NextResponse.json(messages);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+  const denied = await requireAdmin(); if (denied) return denied;
+  return ok(await getAllMessages());
 }

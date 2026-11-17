@@ -1,58 +1,20 @@
-import { NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
-import {
-  getTimelineById,
-  updateTimeline,
-  deleteTimeline,
-} from "@/lib/dashboard/timelines/TimelinesController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok, refreshSite } from "@/lib/api";
+import { deleteTimeline, getTimeline, updateTimeline } from "@/lib/data/timelines";
 
-export async function GET(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const entry = await getTimelineById(id);
-    if (!entry) {
-      return NextResponse.json({ error: "Timeline entry not found" }, { status: 404 });
-    }
-    return NextResponse.json(entry);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+type Ctx = { params: Promise<{ id: string }> };
+
+export async function GET(_: Request, { params }: Ctx) {
+  const item = await getTimeline((await params).id);
+  return item ? ok(item) : fail("Timeline entry not found.", 404);
 }
-
-export async function PUT(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    const body = await request.json();
-    const updated = await updateTimeline(id, body);
-    revalidatePath("/");
-    return NextResponse.json(updated);
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error.message || "Failed to update timeline entry" },
-      { status: 400 }
-    );
-  }
+export async function PUT(req: Request, { params }: Ctx) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { const item = await updateTimeline((await params).id, await req.json()); refreshSite(); return ok(item); }
+  catch (e) { return fail(e); }
 }
-
-export async function DELETE(
-  _request: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  try {
-    const { id } = await params;
-    await deleteTimeline(id);
-    revalidatePath("/");
-    return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: error.message || "Failed to delete timeline entry" },
-      { status: 400 }
-    );
-  }
+export async function DELETE(_: Request, { params }: Ctx) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  try { await deleteTimeline((await params).id); refreshSite(); return ok({ success: true }); }
+  catch (e) { return fail(e); }
 }

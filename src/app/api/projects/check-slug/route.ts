@@ -1,19 +1,11 @@
-import { NextResponse } from "next/server";
-import { checkProjectSlugUnique } from "@/lib/dashboard/projects/ProjectsController";
+import { requireAdmin } from "@/lib/auth";
+import { fail, ok } from "@/lib/api";
+import { isProjectSlugFree } from "@/lib/data/projects";
 
-export async function GET(request: Request) {
-  try {
-    const { searchParams } = new URL(request.url);
-    const slug = searchParams.get("slug");
-    const excludeId = searchParams.get("excludeId");
-
-    if (!slug) {
-      return NextResponse.json({ isUnique: false, error: "Slug required" }, { status: 400 });
-    }
-
-    const isUnique = await checkProjectSlugUnique(slug, excludeId || undefined);
-    return NextResponse.json({ isUnique });
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
-  }
+export async function GET(req: Request) {
+  const denied = await requireAdmin(); if (denied) return denied;
+  const sp = new URL(req.url).searchParams;
+  const slug = sp.get("slug");
+  if (!slug) return fail("Slug is required.");
+  return ok({ isUnique: await isProjectSlugFree(slug, sp.get("excludeId") || undefined) });
 }

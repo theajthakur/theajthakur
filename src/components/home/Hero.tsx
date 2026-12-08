@@ -16,8 +16,8 @@ export function Hero() {
           <Image
             src="/brand/vijay-portrait.webp"
             alt={`Pencil sketch portrait of ${site.name}`}
-            width={1100}
-            height={1161}
+            width={1262}
+            height={1246}
             priority
             fetchPriority="high"
             sizes="(min-width: 1024px) 30vw, (min-width: 640px) 44vw, 66vw"
